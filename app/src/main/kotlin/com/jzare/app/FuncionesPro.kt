@@ -432,9 +432,9 @@ fun DialogoCuenta(
 }
 
 // Cuenta Jzare en Supabase: misma cuenta en app, DAW y web.
-const val SUPABASE_URL = "https://qviucpenguavtmmdlavr.supabase.co"
+const val SUPABASE_URL = "https://rglmqewnpsfpnhdsjyqd.supabase.co"
 const val SUPABASE_CLAVE_PUBLICA =
-    "sb_publishable_Wh2GdikCQQbTJkYMm2E38Q_WLeAO3Eb"
+    "sb_publishable_GyYqA1mss95k-FCfkROhIg_Elwn8IR6"
 
 fun cuentaSupabase(
     correo: String,
