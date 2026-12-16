@@ -139,6 +139,8 @@ fun JzareApp() {
     var mostrarGuardar by remember { mutableStateOf(false) }
     var mostrarAjustes by remember { mutableStateOf(false) }
     var mostrarTutorial by remember { mutableStateOf(false) }
+    var mostrarCuenta by remember { mutableStateOf(false) }
+    var correoCuenta by remember { mutableStateOf("") }
     var acentoMetronomo by remember { mutableStateOf(true) }
     var grabandoAudio by remember { mutableStateOf(false) }
     var historial by remember { mutableStateOf(listOf<String>()) }
@@ -302,7 +304,7 @@ fun JzareApp() {
                 "Pista" to listOf("Duplicar pista", "Congelar pista", "Eliminar pista"),
                 "Opciones" to TEMAS.map { "Tema: ${it.nombre}" } + "Ajustes",
                 "Acciones" to listOf("Grabar Audio", "Grabar MIDI", "Metrónomo"),
-                "Ayuda" to listOf("Tutorial rápido", "Acerca de Jzare")
+                "Ayuda" to listOf("Iniciar sesión", "Tutorial rápido", "Acerca de Jzare")
             )
             menus.forEach { (nombre, opciones) ->
                 var abierto by remember { mutableStateOf(false) }
@@ -372,6 +374,8 @@ fun JzareApp() {
                                                 else "Notas MIDI guardadas"
                                         }
                                         opcion == "Ajustes" -> mostrarAjustes = true
+                                        opcion == "Iniciar sesión" ->
+                                            mostrarCuenta = true
                                         opcion == "Tutorial rápido" ->
                                             mostrarTutorial = true
                                         opcion == "Acerca de Jzare" ->
@@ -627,6 +631,23 @@ fun JzareApp() {
     }
     if (mostrarTutorial) {
         DialogoTutorial { mostrarTutorial = false }
+    }
+    if (mostrarCuenta) {
+        DialogoCuenta(
+            correoCuenta,
+            onIniciarSesion = { correo, _ ->
+                correoCuenta = correo
+                mostrarCuenta = false
+                mensaje = "Sesión iniciada: " + correo +
+                    " (sincronización al conectar tu cuenta)"
+            },
+            onCrearCuenta = { correo, _ ->
+                correoCuenta = correo
+                mostrarCuenta = false
+                mensaje = "Cuenta creada: " + correo
+            },
+            onCerrar = { mostrarCuenta = false }
+        )
     }
 
     premium?.let { nombre ->

@@ -381,3 +381,52 @@ fun DialogoTutorial(onCerrar: () -> Unit) {
         }
     )
 }
+
+
+@Composable
+fun DialogoCuenta(
+    correoActual: String,
+    onIniciarSesion: (String, String) -> Unit,
+    onCrearCuenta: (String, String) -> Unit,
+    onCerrar: () -> Unit
+) {
+    var correo by remember { mutableStateOf(correoActual) }
+    var contrasena by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onCerrar,
+        title = { Text("Cuenta Jzare") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Inicia sesión para sincronizar tus proyectos " +
+                    "entre el celular, la laptop y la web.")
+                TextField(
+                    value = correo,
+                    onValueChange = { correo = it },
+                    label = { Text("Correo") },
+                    singleLine = true
+                )
+                TextField(
+                    value = contrasena,
+                    onValueChange = { contrasena = it },
+                    label = { Text("Contraseña") },
+                    singleLine = true,
+                    visualTransformation =
+                        androidx.compose.ui.text.input.PasswordVisualTransformation()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onIniciarSesion(correo, contrasena) }) {
+                Text("Iniciar sesión")
+            }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { onCrearCuenta(correo, contrasena) }) {
+                    Text("Crear cuenta")
+                }
+                TextButton(onClick = onCerrar) { Text("Cerrar") }
+            }
+        }
+    )
+}
