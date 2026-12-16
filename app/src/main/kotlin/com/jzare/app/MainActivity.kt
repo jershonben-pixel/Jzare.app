@@ -1,5 +1,7 @@
 package com.jzare.app
 
+import android.app.Activity
+import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Bundle
@@ -42,6 +44,7 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -102,6 +105,9 @@ fun JzareApp() {
     var paso by remember { mutableStateOf(0) } // semicorcheas desde el inicio
     var mensaje by remember { mutableStateOf("Jzare App 0.2.0 — listo") }
     var premium by remember { mutableStateOf<String?>(null) }
+    // Boton de interfaz estilo Ableton: vertical (Semilla) / horizontal (Rio).
+    var horizontal by remember { mutableStateOf(false) }
+    val actividad = LocalContext.current as? Activity
 
     var clips by remember {
         mutableStateOf(List(4) { f -> List(6) { c -> (f + c) % 3 == 0 } })
@@ -239,11 +245,31 @@ fun JzareApp() {
             }
         }
 
-        // Pestañas de vista.
+        // Pestañas de vista y boton vertical/horizontal estilo Ableton.
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            Box(
+                Modifier.padding(end = 10.dp)
+                    .background(tema.panel, RoundedCornerShape(999.dp))
+                    .border(2.dp, tema.acento, RoundedCornerShape(999.dp))
+                    .clickable {
+                        horizontal = !horizontal
+                        vista = if (horizontal) "Río" else "Semilla"
+                        actividad?.requestedOrientation =
+                            if (horizontal) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                            else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                        mensaje = if (horizontal) "Interfaz horizontal (Río)"
+                                  else "Interfaz vertical (Semilla)"
+                    }
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                Text(if (horizontal) "⇄ Vertical" else "⇄ Horizontal",
+                    color = tema.acento, fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold)
+            }
             listOf("Semilla", "Río", "Crecimiento", "Patrones", "Mezclador")
                 .forEach { v ->
                     val activa = v == vista
