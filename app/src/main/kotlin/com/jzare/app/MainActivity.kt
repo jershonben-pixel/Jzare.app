@@ -194,8 +194,13 @@ fun JzareApp() {
 
     var cargando by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(2200)
-        cargando = false
+        var inicio = -1L
+        while (cargando) {
+            withFrameMillis { ahora ->
+                if (inicio < 0L) inicio = ahora
+                if (ahora - inicio >= 2200L) cargando = false
+            }
+        }
     }
     Box(Modifier.fillMaxSize()) {
     Column(
