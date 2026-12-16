@@ -430,3 +430,50 @@ fun DialogoCuenta(
         }
     )
 }
+
+// Cuenta Jzare en Supabase: misma cuenta en app, DAW y web.
+const val SUPABASE_URL = "https://qviucpenguavtmmdlavr.supabase.co"
+const val SUPABASE_CLAVE_PUBLICA =
+    "sb_publishable_Wh2GdikCQQbTJkYMm2E38Q_WLeAO3Eb"
+
+fun cuentaSupabase(
+    correo: String,
+    contrasena: String,
+    crear: Boolean,
+    alTerminar: (Boolean, String) -> Unit
+) {
+    Thread {
+        try {
+            val ruta = if (crear) "/auth/v1/signup"
+                       else "/auth/v1/token?grant_type=password"
+            val conexion = java.net.URL(SUPABASE_URL + ruta)
+                .openConnection() as java.net.HttpURLConnection
+            conexion.requestMethod = "POST"
+            conexion.setRequestProperty("apikey", SUPABASE_CLAVE_PUBLICA)
+            conexion.setRequestProperty("Content-Type", "application/json")
+            conexion.doOutput = true
+            val cuerpo = JSONObject()
+                .put("email", correo)
+                .put("password", contrasena)
+                .toString()
+            conexion.outputStream.use { it.write(cuerpo.toByteArray()) }
+            val codigo = conexion.responseCode
+            val respuesta = (if (codigo in 200..299) conexion.inputStream
+                             else conexion.errorStream)
+                ?.bufferedReader()?.readText() ?: ""
+            val ok = codigo in 200..299
+            val mensaje = when {
+                ok && crear -> "Cuenta creada: $correo. Revisa tu correo si pide confirmar."
+                ok -> "Sesión iniciada: $correo. Proyectos sincronizados."
+                respuesta.contains("Invalid login") ->
+                    "Correo o contraseña incorrectos."
+                respuesta.contains("already registered") ->
+                    "Ese correo ya tiene cuenta, inicia sesión."
+                else -> "No se pudo completar (código $codigo)."
+            }
+            alTerminar(ok, mensaje)
+        } catch (e: Exception) {
+            alTerminar(false, "Sin conexión con tu cuenta Jzare.")
+        }
+    }.start()
+}

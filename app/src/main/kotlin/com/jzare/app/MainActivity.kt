@@ -635,16 +635,29 @@ fun JzareApp() {
     if (mostrarCuenta) {
         DialogoCuenta(
             correoCuenta,
-            onIniciarSesion = { correo, _ ->
-                correoCuenta = correo
-                mostrarCuenta = false
-                mensaje = "Sesión iniciada: " + correo +
-                    " (sincronización al conectar tu cuenta)"
+            onIniciarSesion = { correo, contrasena ->
+                mensaje = "Iniciando sesión..."
+                cuentaSupabase(correo, contrasena, false) { ok, texto ->
+                    actividad?.runOnUiThread {
+                        if (ok) {
+                            correoCuenta = correo
+                            mostrarCuenta = false
+                        }
+                        mensaje = texto
+                    }
+                }
             },
-            onCrearCuenta = { correo, _ ->
-                correoCuenta = correo
-                mostrarCuenta = false
-                mensaje = "Cuenta creada: " + correo
+            onCrearCuenta = { correo, contrasena ->
+                mensaje = "Creando cuenta..."
+                cuentaSupabase(correo, contrasena, true) { ok, texto ->
+                    actividad?.runOnUiThread {
+                        if (ok) {
+                            correoCuenta = correo
+                            mostrarCuenta = false
+                        }
+                        mensaje = texto
+                    }
+                }
             },
             onCerrar = { mostrarCuenta = false }
         )
