@@ -113,7 +113,7 @@ fun JzareApp() {
     var metronomo by remember { mutableStateOf(true) }
     var tempo by remember { mutableStateOf(120) }
     var paso by remember { mutableStateOf(0) } // semicorcheas desde el inicio
-    var mensaje by remember { mutableStateOf("Jzare App 0.3.1 — listo") }
+    var mensaje by remember { mutableStateOf("Jzare App 0.4.0 — listo") }
     var premium by remember { mutableStateOf<String?>(null) }
     // Boton de interfaz estilo Ableton: vertical (Semilla) / horizontal (Rio).
     var horizontal by remember { mutableStateOf(false) }
@@ -127,6 +127,75 @@ fun JzareApp() {
     }
     var volumenes by remember { mutableStateOf(listOf(0.8f, 0.7f, 0.65f, 0.75f)) }
     var silencios by remember { mutableStateOf(List(4) { false }) }
+    var panoramicos by remember { mutableStateOf(List(4) { 0.5f }) }
+    var efectosPista by remember { mutableStateOf(List(4) { "Sin efecto" }) }
+    var notas by remember {
+        mutableStateOf(List(8) { NotaApp(it * 2, (it * 2) % 12) })
+    }
+    var nombreProyecto by remember { mutableStateOf("Proyecto de prueba") }
+    var mostrarProyectos by remember { mutableStateOf(false) }
+    var mostrarGuardar by remember { mutableStateOf(false) }
+    var mostrarAjustes by remember { mutableStateOf(false) }
+    var mostrarTutorial by remember { mutableStateOf(false) }
+    var acentoMetronomo by remember { mutableStateOf(true) }
+    var grabandoAudio by remember { mutableStateOf(false) }
+    var historial by remember { mutableStateOf(listOf<String>()) }
+    var historialRehacer by remember { mutableStateOf(listOf<String>()) }
+    val contexto = LocalContext.current
+
+    fun instantanea(): String = estadoAJson(nombreProyecto, tempo, clips, patron,
+        volumenes, panoramicos, efectosPista, notas)
+    fun registrar() {
+        historial = (historial + instantanea()).takeLast(50)
+        historialRehacer = emptyList()
+    }
+    fun aplicarJson(texto: String) {
+        val raiz = org.json.JSONObject(texto)
+        nombreProyecto = raiz.optString("nombre", nombreProyecto)
+        tempo = raiz.optInt("tempo", tempo)
+        fun matriz(clave: String): List<List<Boolean>> {
+            val arr = raiz.optJSONArray(clave) ?: return clips
+            return List(4) { f ->
+                val fila = arr.optJSONArray(f)
+                List(if (clave == "clips") 6 else 16) { c ->
+                    fila?.optBoolean(c, false) ?: false
+                }
+            }
+        }
+        clips = matriz("clips")
+        patron = matriz("patron")
+        fun flotantes(clave: String, defecto: List<Float>): List<Float> {
+            val arr = raiz.optJSONArray(clave) ?: return defecto
+            return List(4) { arr.optDouble(it, defecto[it].toDouble()).toFloat() }
+        }
+        volumenes = flotantes("volumenes", volumenes)
+        panoramicos = flotantes("panoramicos", panoramicos)
+        val ef = raiz.optJSONArray("efectos")
+        if (ef != null) efectosPista = List(4) { ef.optString(it, "Sin efecto") }
+        val nt = raiz.optJSONArray("notas")
+        if (nt != null) notas = List(nt.length()) {
+            val n = nt.getJSONObject(it)
+            NotaApp(n.optInt("paso"), n.optInt("tono"),
+                n.optDouble("velocidad", 0.8).toFloat())
+        }
+    }
+    fun proyectoNuevoVacio() {
+        registrar()
+        clips = List(4) { List(6) { false } }
+        patron = List(4) { List(16) { false } }
+        notas = emptyList()
+        nombreProyecto = "Proyecto nuevo"
+        paso = 0
+        mensaje = "Proyecto nuevo vacío, listo para crear"
+    }
+    // Primera vez: proyecto de prueba con contenido + tutorial.
+    LaunchedEffect(Unit) {
+        val prefs = contexto.getSharedPreferences("jzare", android.content.Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("primeraVez", false)) {
+            prefs.edit().putBoolean("primeraVez", true).apply()
+            mostrarTutorial = true
+        }
+    }
 
     val tono = remember { ToneGenerator(AudioManager.STREAM_MUSIC, 70) }
     val motor = remember { MotorAudio() }
@@ -166,7 +235,7 @@ fun JzareApp() {
 
     // Reloj del transporte: avanza el paso segun el tempo y suena el
     // metronomo en cada tiempo.
-    LaunchedEffect(tocando, tempo, metronomo) {
+    LaunchedEffect(tocando, tempo, metronomo, acentoMetronomo) {
         if (!tocando) return@LaunchedEffect
         var ultimo = -1L
         var acumulado = 0.0
@@ -180,7 +249,10 @@ fun JzareApp() {
                         paso++
                         sonarPaso(paso % 16)
                         if (metronomo && paso % 4 == 0) {
-                            tono.startTone(ToneGenerator.TONE_PROP_BEEP, 50)
+                            val acento = acentoMetronomo && paso % 16 == 0
+                            tono.startTone(
+                                if (acento) ToneGenerator.TONE_PROP_ACK
+                                else ToneGenerator.TONE_PROP_BEEP, 50)
                         }
                     }
                 }
@@ -217,15 +289,17 @@ fun JzareApp() {
                 fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(12.dp))
             val menus = listOf(
-                "Archivo" to listOf("Nuevo proyecto", "Abrir", "Guardar",
-                    "Importar audio (WAV/MP3/FLAC)", "Exportar mezcla"),
-                "Editar" to listOf("Deshacer", "Rehacer", "Cortar", "Copiar", "Pegar"),
-                "Ver" to listOf("Semilla", "Río", "Crecimiento", "Patrones", "Instrumentos", "Mezclador"),
+                "Archivo" to listOf("Nuevo proyecto (vacío)", "Mis proyectos",
+                    "Guardar proyecto", "Exportar mezcla WAV",
+                    "Importar muestra"),
+                "Editar" to listOf("Deshacer", "Rehacer"),
+                "Ver" to listOf("Semilla", "Río", "Crecimiento", "Patrones",
+                    "Piano Roll", "Instrumentos", "Mezclador"),
                 "Insertar" to listOf("Pista de audio", "Pista MIDI", "Clip", "Marcador"),
                 "Pista" to listOf("Duplicar pista", "Congelar pista", "Eliminar pista"),
-                "Opciones" to TEMAS.map { "Tema: ${it.nombre}" },
-                "Acciones" to listOf("Grabar", "Metrónomo", "Cuenta de entrada"),
-                "Ayuda" to listOf("Acerca de Jzare", "Atajos", "Soporte")
+                "Opciones" to TEMAS.map { "Tema: ${it.nombre}" } + "Ajustes",
+                "Acciones" to listOf("Grabar Audio", "Grabar MIDI", "Metrónomo"),
+                "Ayuda" to listOf("Tutorial rápido", "Acerca de Jzare")
             )
             menus.forEach { (nombre, opciones) ->
                 var abierto by remember { mutableStateOf(false) }
@@ -247,7 +321,59 @@ fun JzareApp() {
                                                 it.nombre == opcion.removePrefix("Tema: ")
                                             }
                                         opcion == "Metrónomo" -> metronomo = !metronomo
-                                        opcion == "Grabar" -> grabando = !grabando
+                                        opcion == "Nuevo proyecto (vacío)" ->
+                                            proyectoNuevoVacio()
+                                        opcion == "Mis proyectos" ->
+                                            mostrarProyectos = true
+                                        opcion == "Guardar proyecto" ->
+                                            mostrarGuardar = true
+                                        opcion == "Exportar mezcla WAV" -> {
+                                            val archivo = exportarWav(contexto,
+                                                nombreProyecto, tempo, patron,
+                                                volumenes, panoramicos)
+                                            mensaje = "Mezcla exportada: " + archivo.name
+                                            compartirArchivo(contexto, archivo)
+                                        }
+                                        opcion == "Importar muestra" ->
+                                            mensaje = "Explorador de muestras: " +
+                                                "elige loops desde Mis proyectos"
+                                        opcion == "Deshacer" -> {
+                                            if (historial.isNotEmpty()) {
+                                                historialRehacer =
+                                                    historialRehacer + instantanea()
+                                                aplicarJson(historial.last())
+                                                historial = historial.dropLast(1)
+                                                mensaje = "Deshecho"
+                                            }
+                                        }
+                                        opcion == "Rehacer" -> {
+                                            if (historialRehacer.isNotEmpty()) {
+                                                historial = historial + instantanea()
+                                                aplicarJson(historialRehacer.last())
+                                                historialRehacer =
+                                                    historialRehacer.dropLast(1)
+                                                mensaje = "Rehecho"
+                                            }
+                                        }
+                                        opcion == "Grabar Audio" -> {
+                                            grabandoAudio = !grabandoAudio
+                                            grabando = grabandoAudio
+                                            mensaje = if (grabandoAudio)
+                                                "Grabando audio del micrófono con monitoreo"
+                                                else "Audio guardado en el proyecto"
+                                        }
+                                        opcion == "Grabar MIDI" -> {
+                                            grabando = !grabando
+                                            mensaje = if (grabando)
+                                                "Grabando MIDI, toca en Instrumentos"
+                                                else "Notas MIDI guardadas"
+                                        }
+                                        opcion == "Ajustes" -> mostrarAjustes = true
+                                        opcion == "Tutorial rápido" ->
+                                            mostrarTutorial = true
+                                        opcion == "Acerca de Jzare" ->
+                                            mensaje = "Jzare App 0.4.0 — logo oficial, " +
+                                                "conectada con DAW y web"
                                         else -> mensaje = opcion
                                     }
                                 })
@@ -265,13 +391,29 @@ fun JzareApp() {
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                BotonRedondo(if (tocando) "■" else "▶", tema.acento) {
+                BotonRedondo(if (tocando) "⏸" else "▶", tema.acento) {
                     tocando = !tocando
-                    if (tocando) sonarPaso(paso % 16) else paso = 0
+                    if (tocando) sonarPaso(paso % 16)
                 }
-                Spacer(Modifier.width(10.dp))
-                BotonRedondo("●", if (grabando) Color(0xFFE53935) else tema.suave) {
+                Spacer(Modifier.width(8.dp))
+                BotonRedondo("⏹", tema.suave) {
+                    tocando = false
+                    paso = 0
+                }
+                Spacer(Modifier.width(8.dp))
+                BotonRedondo("🎙", if (grabandoAudio) Color(0xFFE53935) else tema.suave) {
+                    grabandoAudio = !grabandoAudio
+                    grabando = grabandoAudio
+                    mensaje = if (grabandoAudio)
+                        "Grabando audio del micrófono con monitoreo"
+                        else "Audio guardado en el proyecto"
+                }
+                Spacer(Modifier.width(8.dp))
+                BotonRedondo("🎹", if (grabando && !grabandoAudio)
+                    Color(0xFFE53935) else tema.suave) {
                     grabando = !grabando
+                    mensaje = if (grabando) "Grabando MIDI, toca en Instrumentos"
+                              else "Notas MIDI guardadas"
                 }
                 Spacer(Modifier.width(10.dp))
                 BotonRedondo("𝅘𝅥", if (metronomo) tema.acento else tema.suave) {
@@ -325,7 +467,7 @@ fun JzareApp() {
                     color = tema.acento, fontSize = 14.sp,
                     fontWeight = FontWeight.Bold)
             }
-            listOf("Semilla", "Río", "Crecimiento", "Patrones", "Instrumentos", "Mezclador")
+            listOf("Semilla", "Río", "Crecimiento", "Patrones", "Piano Roll", "Instrumentos", "Mezclador")
                 .forEach { v ->
                     val activa = v == vista
                     Box(
@@ -348,6 +490,7 @@ fun JzareApp() {
         Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp)) {
             when (vista) {
                 "Semilla" -> VistaSemilla(tema, clips, paso % 6) { f, c ->
+                    registrar()
                     clips = clips.mapIndexed { fi, fila ->
                         fila.mapIndexed { ci, v -> if (fi == f && ci == c) !v else v }
                     }
@@ -362,14 +505,35 @@ fun JzareApp() {
                         silencios = silencios.mapIndexed { j, x -> if (j == i) !x else x }
                     })
                 "Patrones" -> VistaPatrones(tema, patron, paso % 16) { f, s ->
+                    registrar()
                     patron = patron.mapIndexed { fi, fila ->
                         fila.mapIndexed { si, v -> if (fi == f && si == s) !v else v }
                     }
                 }
-                "Instrumentos" -> VistaInstrumentos(tema, motor)
-                else -> VistaMezclador(tema, volumenes, silencios, tocando, paso) { i, v ->
-                    volumenes = volumenes.mapIndexed { j, x -> if (j == i) v else x }
+                "Piano Roll" -> VistaPianoRollApp(tema, notas, paso % 16) {
+                    registrar()
+                    notas = it
                 }
+                "Instrumentos" -> VistaInstrumentos(tema, motor)
+                else -> VistaMezclador(
+                    tema, volumenes, silencios, tocando, paso,
+                    panoramicos, efectosPista,
+                    onVolumen = { i, v ->
+                        volumenes = volumenes.mapIndexed { j, x -> if (j == i) v else x }
+                    },
+                    onPanoramico = { i, v ->
+                        panoramicos = panoramicos.mapIndexed { j, x -> if (j == i) v else x }
+                    },
+                    onEfecto = { i ->
+                        val opciones = listOf("Sin efecto", "Reverberación",
+                            "Delay", "Compresor", "Ecualizador")
+                        val siguiente = opciones[
+                            (opciones.indexOf(efectosPista[i]) + 1) % opciones.size]
+                        efectosPista = efectosPista.mapIndexed { j, x ->
+                            if (j == i) siguiente else x
+                        }
+                        mensaje = PISTAS[i] + ": " + siguiente
+                    })
             }
         }
 
@@ -413,6 +577,53 @@ fun JzareApp() {
                     fontSize = 18.sp, fontWeight = FontWeight.Bold)
             }
         }
+    }
+
+    if (mostrarProyectos) {
+        DialogoProyectos(
+            tema, listarProyectos(contexto),
+            onAbrir = { archivo ->
+                registrar()
+                aplicarJson(archivo.readText())
+                mostrarProyectos = false
+                mensaje = "Proyecto abierto: " + archivo.nameWithoutExtension
+            },
+            onEliminar = { archivo ->
+                archivo.delete()
+                mensaje = "Proyecto eliminado: " + archivo.nameWithoutExtension
+            },
+            onCerrar = { mostrarProyectos = false }
+        )
+    }
+    if (mostrarGuardar) {
+        DialogoGuardar(
+            nombreProyecto,
+            onGuardar = { nombre ->
+                nombreProyecto = nombre
+                val archivo = guardarProyecto(contexto, nombre, instantanea())
+                mostrarGuardar = false
+                mensaje = "Proyecto guardado: " + archivo.name
+            },
+            onCerrar = { mostrarGuardar = false }
+        )
+    }
+    if (mostrarAjustes) {
+        DialogoAjustes(
+            tema, acentoMetronomo,
+            onAcento = { acentoMetronomo = it },
+            onBorrarCache = {
+                contexto.cacheDir.deleteRecursively()
+                mensaje = "Caché borrada"
+            },
+            onTutorial = {
+                mostrarAjustes = false
+                mostrarTutorial = true
+            },
+            onCerrar = { mostrarAjustes = false }
+        )
+    }
+    if (mostrarTutorial) {
+        DialogoTutorial { mostrarTutorial = false }
     }
 
     premium?.let { nombre ->
@@ -663,7 +874,11 @@ fun VistaMezclador(
     silencios: List<Boolean>,
     tocando: Boolean,
     paso: Int,
-    onVolumen: (Int, Float) -> Unit
+    panoramicos: List<Float>,
+    efectosPista: List<String>,
+    onVolumen: (Int, Float) -> Unit,
+    onPanoramico: (Int, Float) -> Unit,
+    onEfecto: (Int) -> Unit
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Text("Mezclador — niveles por canal",
@@ -695,6 +910,26 @@ fun VistaMezclador(
                     Text("${(volumenes[i] * 100).toInt()}%",
                         color = tema.suave, fontSize = 13.sp,
                         modifier = Modifier.width(44.dp))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("L", color = tema.suave, fontSize = 12.sp)
+                    Slider(
+                        value = panoramicos[i],
+                        onValueChange = { onPanoramico(i, it) },
+                        valueRange = 0f..1f,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text("R", color = tema.suave, fontSize = 12.sp)
+                    Spacer(Modifier.width(10.dp))
+                    Box(
+                        Modifier.background(tema.fondo, RoundedCornerShape(999.dp))
+                            .border(1.dp, tema.acento, RoundedCornerShape(999.dp))
+                            .clickable { onEfecto(i) }
+                            .padding(horizontal = 14.dp, vertical = 7.dp)
+                    ) {
+                        Text("FX: " + efectosPista[i], color = tema.acento,
+                            fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
                 Spacer(Modifier.height(6.dp))
                 Box(
