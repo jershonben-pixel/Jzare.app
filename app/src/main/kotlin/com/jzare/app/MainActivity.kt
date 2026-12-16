@@ -10,9 +10,12 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,10 +42,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -103,7 +108,7 @@ fun JzareApp() {
     var metronomo by remember { mutableStateOf(true) }
     var tempo by remember { mutableStateOf(120) }
     var paso by remember { mutableStateOf(0) } // semicorcheas desde el inicio
-    var mensaje by remember { mutableStateOf("Jzare App 0.2.0 — listo") }
+    var mensaje by remember { mutableStateOf("Jzare App 0.3.0 — listo") }
     var premium by remember { mutableStateOf<String?>(null) }
     // Boton de interfaz estilo Ableton: vertical (Semilla) / horizontal (Rio).
     var horizontal by remember { mutableStateOf(false) }
@@ -119,7 +124,40 @@ fun JzareApp() {
     var silencios by remember { mutableStateOf(List(4) { false }) }
 
     val tono = remember { ToneGenerator(AudioManager.STREAM_MUSIC, 70) }
-    DisposableEffect(Unit) { onDispose { tono.release() } }
+    val motor = remember { MotorAudio() }
+    DisposableEffect(Unit) {
+        onDispose { tono.release(); motor.detener() }
+    }
+    val patronActual by rememberUpdatedState(patron)
+    val volumenesActual by rememberUpdatedState(volumenes)
+    val silenciosActual by rememberUpdatedState(silencios)
+
+    // Suena el patron: cada pista con su instrumento virtual.
+    fun sonarPaso(pasoPatron: Int) {
+        val escalaMelodia = listOf(69, 72, 74, 76, 79, 81, 79, 76)
+        val notasBajo = listOf(41, 41, 44, 46)
+        for (f in 0..3) {
+            if (silenciosActual[f] || !patronActual[f][pasoPatron]) continue
+            val vel = (0.35f + 0.65f * volumenesActual[f])
+            when (f) {
+                0 -> motor.bateria(
+                    when (pasoPatron % 16) {
+                        0, 8 -> 0
+                        4, 12 -> 1
+                        else -> 2
+                    }, vel)
+                1 -> motor.tocar(Instrumento.BAJO,
+                    notasBajo[(pasoPatron / 4) % 4], vel)
+                2 -> if (pasoPatron % 16 == 0) {
+                    listOf(57, 60, 64).forEach {
+                        motor.tocar(Instrumento.PIANO, it, vel * 0.8f)
+                    }
+                }
+                else -> motor.tocar(Instrumento.PIANO,
+                    escalaMelodia[pasoPatron % 8], vel)
+            }
+        }
+    }
 
     // Reloj del transporte: avanza el paso segun el tempo y suena el
     // metronomo en cada tiempo.
@@ -135,6 +173,7 @@ fun JzareApp() {
                     while (acumulado >= msPorPaso) {
                         acumulado -= msPorPaso
                         paso++
+                        sonarPaso(paso % 16)
                         if (metronomo && paso % 4 == 0) {
                             tono.startTone(ToneGenerator.TONE_PROP_BEEP, 50)
                         }
@@ -165,7 +204,7 @@ fun JzareApp() {
                 "Archivo" to listOf("Nuevo proyecto", "Abrir", "Guardar",
                     "Importar audio (WAV/MP3/FLAC)", "Exportar mezcla"),
                 "Editar" to listOf("Deshacer", "Rehacer", "Cortar", "Copiar", "Pegar"),
-                "Ver" to listOf("Semilla", "Río", "Crecimiento", "Patrones", "Mezclador"),
+                "Ver" to listOf("Semilla", "Río", "Crecimiento", "Patrones", "Instrumentos", "Mezclador"),
                 "Insertar" to listOf("Pista de audio", "Pista MIDI", "Clip", "Marcador"),
                 "Pista" to listOf("Duplicar pista", "Congelar pista", "Eliminar pista"),
                 "Opciones" to TEMAS.map { "Tema: ${it.nombre}" },
@@ -212,7 +251,7 @@ fun JzareApp() {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BotonRedondo(if (tocando) "■" else "▶", tema.acento) {
                     tocando = !tocando
-                    if (!tocando) paso = 0
+                    if (tocando) sonarPaso(paso % 16) else paso = 0
                 }
                 Spacer(Modifier.width(10.dp))
                 BotonRedondo("●", if (grabando) Color(0xFFE53935) else tema.suave) {
@@ -270,7 +309,7 @@ fun JzareApp() {
                     color = tema.acento, fontSize = 14.sp,
                     fontWeight = FontWeight.Bold)
             }
-            listOf("Semilla", "Río", "Crecimiento", "Patrones", "Mezclador")
+            listOf("Semilla", "Río", "Crecimiento", "Patrones", "Instrumentos", "Mezclador")
                 .forEach { v ->
                     val activa = v == vista
                     Box(
@@ -311,6 +350,7 @@ fun JzareApp() {
                         fila.mapIndexed { si, v -> if (fi == f && si == s) !v else v }
                     }
                 }
+                "Instrumentos" -> VistaInstrumentos(tema, motor)
                 else -> VistaMezclador(tema, volumenes, silencios, tocando, paso) { i, v ->
                     volumenes = volumenes.mapIndexed { j, x -> if (j == i) v else x }
                 }
@@ -628,6 +668,153 @@ fun VistaMezclador(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun VistaInstrumentos(tema: Tema, motor: MotorAudio) {
+    var instrumento by remember { mutableStateOf(Instrumento.PIANO) }
+    var octava by remember { mutableStateOf(0) } // desplazamiento de octava
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Text("Instrumentos virtuales — toca y suena, sin cortes",
+            color = tema.suave, fontSize = 13.sp)
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+            Instrumento.values().forEach { inst ->
+                val activo = inst == instrumento
+                Box(
+                    Modifier.padding(end = 8.dp)
+                        .background(
+                            if (activo) tema.acento else tema.panel,
+                            RoundedCornerShape(999.dp))
+                        .border(1.dp, tema.acento, RoundedCornerShape(999.dp))
+                        .clickable { instrumento = inst }
+                        .padding(horizontal = 16.dp, vertical = 9.dp)
+                ) {
+                    Text(inst.nombre,
+                        color = if (activo) Color.White else tema.texto,
+                        fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        if (instrumento == Instrumento.BATERIA) {
+            val golpes = listOf("Bombo", "Tarola", "Hi-hat", "Tom", "Palmas")
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                golpes.chunked(2).forEach { fila ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        fila.forEach { nombre ->
+                            val golpe = golpes.indexOf(nombre)
+                            Box(
+                                Modifier.weight(1f).height(92.dp)
+                                    .background(tema.panel, RoundedCornerShape(16.dp))
+                                    .border(2.dp, tema.acento, RoundedCornerShape(16.dp))
+                                    .pointerInput(golpe) {
+                                        detectTapGestures(onPress = {
+                                            motor.bateria(golpe)
+                                            tryAwaitRelease()
+                                        })
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(nombre, color = tema.texto, fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        if (fila.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Octava", color = tema.suave, fontSize = 13.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("−", color = tema.texto, fontSize = 22.sp,
+                        modifier = Modifier.clickable {
+                            octava = (octava - 1).coerceAtLeast(-2)
+                        }.padding(8.dp))
+                    Text("${4 + octava}", color = tema.texto, fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold)
+                    Text("+", color = tema.texto, fontSize = 22.sp,
+                        modifier = Modifier.clickable {
+                            octava = (octava + 1).coerceAtMost(2)
+                        }.padding(8.dp))
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Teclado(tema, instrumento, 60 + octava * 12, motor)
+            Spacer(Modifier.height(10.dp))
+            Text("Mantén presionada la tecla para sostener el sonido; " +
+                "al soltar, la salida es suave, sin corte.",
+                color = tema.suave, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+fun Teclado(tema: Tema, instrumento: Instrumento, notaBase: Int, motor: MotorAudio) {
+    // Dos octavas: teclas blancas y negras como un piano de verdad.
+    val blancas = listOf(0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19, 21, 23)
+    val negras = listOf(1, 3, 6, 8, 10, 13, 15, 18, 20, 22)
+    // Posicion de cada negra en unidades de tecla blanca.
+    val posNegras = listOf(1, 2, 4, 5, 6, 8, 9, 11, 12, 13)
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().height(210.dp)
+            .background(tema.panel, RoundedCornerShape(12.dp))
+            .border(1.dp, tema.suave, RoundedCornerShape(12.dp))
+            .padding(6.dp)
+    ) {
+        val anchoBlanca = maxWidth / blancas.size
+        Row(Modifier.fillMaxSize()) {
+            blancas.forEach { semitono ->
+                val midi = notaBase + semitono
+                var presionada by remember(midi, instrumento) { mutableStateOf(false) }
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().padding(horizontal = 1.dp)
+                        .background(
+                            if (presionada) tema.acento else Color.White,
+                            RoundedCornerShape(bottomStart = 6.dp, bottomEnd = 6.dp))
+                        .border(1.dp, Color(0xFFB9C9C9),
+                            RoundedCornerShape(bottomStart = 6.dp, bottomEnd = 6.dp))
+                        .pointerInput(midi, instrumento) {
+                            detectTapGestures(onPress = {
+                                presionada = true
+                                motor.tocar(instrumento, midi)
+                                tryAwaitRelease()
+                                presionada = false
+                                motor.soltar(instrumento, midi)
+                            })
+                        }
+                )
+            }
+        }
+        negras.forEachIndexed { i, semitono ->
+            val midi = notaBase + semitono
+            var presionada by remember(midi, instrumento) { mutableStateOf(false) }
+            Box(
+                Modifier.offset(x = anchoBlanca * posNegras[i] - anchoBlanca * 0.31f)
+                    .width(anchoBlanca * 0.62f).height(128.dp)
+                    .background(
+                        if (presionada) tema.acento else Color(0xFF173A3A),
+                        RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp))
+                    .pointerInput(midi, instrumento) {
+                        detectTapGestures(onPress = {
+                            presionada = true
+                            motor.tocar(instrumento, midi)
+                            tryAwaitRelease()
+                            presionada = false
+                            motor.soltar(instrumento, midi)
+                        })
+                    }
+            )
         }
     }
 }
