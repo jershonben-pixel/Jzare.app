@@ -7,6 +7,7 @@ import android.media.ToneGenerator
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -50,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -69,6 +71,9 @@ data class Tema(
 )
 
 val TEMAS = listOf(
+    // Predeterminado: combina con el logo oficial negro sobre arena.
+    Tema("Negro arena", Color(0xFFF3EAD9), Color(0xFFFFFAF0),
+        Color(0xFF141414), Color(0xFF1A1712), Color(0xFF7A6F5C)),
     Tema("Blanco turquesa VST3", Color(0xFFF2F7F7), Color(0xFFFFFFFF),
         Color(0xFF12B5A5), Color(0xFF173A3A), Color(0xFF5D7A7A)),
     Tema("Bosque", Color(0xFF10241A), Color(0xFF1B3A2A),
@@ -108,7 +113,7 @@ fun JzareApp() {
     var metronomo by remember { mutableStateOf(true) }
     var tempo by remember { mutableStateOf(120) }
     var paso by remember { mutableStateOf(0) } // semicorcheas desde el inicio
-    var mensaje by remember { mutableStateOf("Jzare App 0.3.0 — listo") }
+    var mensaje by remember { mutableStateOf("Jzare App 0.3.1 — listo") }
     var premium by remember { mutableStateOf<String?>(null) }
     // Boton de interfaz estilo Ableton: vertical (Semilla) / horizontal (Rio).
     var horizontal by remember { mutableStateOf(false) }
@@ -187,6 +192,12 @@ fun JzareApp() {
     val compas = paso / 16 + 1
     val tiempo = (paso % 16) / 4 + 1
 
+    var cargando by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(2200)
+        cargando = false
+    }
+    Box(Modifier.fillMaxSize()) {
     Column(
         Modifier.fillMaxSize().background(tema.fondo)
     ) {
@@ -373,6 +384,31 @@ fun JzareApp() {
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp))
     }
+    // Logo oficial en la esquina, sin estorbar
+    Image(
+        bitmap = remember { decodificarLogo(SIMBOLO_JZARE_BASE64) },
+        contentDescription = "Logo Jzare",
+        modifier = Modifier.align(Alignment.BottomEnd)
+            .padding(10.dp).size(44.dp)
+    )
+    // Pantalla de carga con el logo oficial
+    if (cargando) {
+        Box(
+            Modifier.fillMaxSize().background(Color(0xFFF3EAD9)),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Image(
+                    bitmap = remember { decodificarLogo(LOGO_JZARE_BASE64) },
+                    contentDescription = "Jzare",
+                    modifier = Modifier.size(260.dp)
+                )
+                Spacer(Modifier.height(16.dp))
+                Text("Cargando Jzare...", color = Color(0xFF1A1712),
+                    fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
 
     premium?.let { nombre ->
         AlertDialog(
@@ -385,6 +421,7 @@ fun JzareApp() {
             confirmButton = {
                 TextButton(onClick = { premium = null }) { Text("Entendido") }
             })
+    }
     }
 }
 
@@ -817,4 +854,11 @@ fun Teclado(tema: Tema, instrumento: Instrumento, notaBase: Int, motor: MotorAud
             )
         }
     }
+}
+
+
+fun decodificarLogo(base64: String): androidx.compose.ui.graphics.ImageBitmap {
+    val bytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+    return android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        .asImageBitmap()
 }
